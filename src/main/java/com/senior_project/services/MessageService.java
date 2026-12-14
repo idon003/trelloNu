@@ -23,10 +23,9 @@ public class MessageService {
     public Message sendMessage(UUID chatId, UUID senderId, String content) {
         Chat chat = chatRepository.findById(chatId)
                 .orElseThrow(() -> new IllegalArgumentException("Chat not found!"));
-        System.out.println(chat.getOwnerId());
-        System.out.println(chat.getAssignedUserId());
-        System.out.println(senderId);
-        if (!chat.getOwnerId().equals(senderId) && !chat.getAssignedUserId().equals(senderId)) {
+        boolean member = chat.getOwnerId().equals(senderId)
+                || (chat.getAssignedUserId() != null && chat.getAssignedUserId().equals(senderId));
+        if (!member) {
             throw new SecurityException("You are not part of this chat.");
         }
 

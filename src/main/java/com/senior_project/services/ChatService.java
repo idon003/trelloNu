@@ -31,6 +31,20 @@ public class ChatService {
         chatRepository.save(chat);
     }
 
+    public Chat getChatById(UUID chatId) {
+        return chatRepository.findById(chatId)
+                .orElseThrow(() -> new IllegalArgumentException("Chat not found!"));
+    }
+
+    /** Owner, assignee, or an admin may access a chat. */
+    public void assertCanAccess(Chat chat, UUID userId, boolean isAdmin) {
+        boolean member = chat.getOwnerId().equals(userId)
+                || (chat.getAssignedUserId() != null && chat.getAssignedUserId().equals(userId));
+        if (!member && !isAdmin) {
+            throw new SecurityException("You are not part of this chat.");
+        }
+    }
+
     public Chat getChatByTicketId(UUID ticketId) {
         return chatRepository.findByTicketId(ticketId)
                 .orElseThrow(() -> new IllegalArgumentException("Chat not found for this ticket."));

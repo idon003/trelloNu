@@ -63,6 +63,8 @@ Request flow: `JwtAuthenticationFilter` → `SecurityFilterChain` → `@PreAutho
 - **BCrypt** password hashing through Spring's `PasswordEncoder`. Plain-text passwords are never stored.
 - **Layered authorisation.** Coarse rules sit at the edge (`/api/auth/**` and Swagger are public, everything else needs a token). Fine-grained rules use method-level `@PreAuthorize` (e.g. `hasRole('ADMIN')`). Ownership and role checks (who may assign, who may update, who may chat) are enforced again in the service layer, so a controller mistake cannot bypass them.
 - **Identity comes from the token, not the request.** The caller's user ID and role are resolved from the authenticated principal. Clients cannot pass their own user ID to create or assign a ticket.
+- **No secrets in source.** The JWT signing key and database credentials come from environment variables (see `.env.example`). The app refuses to start if `JWT_SECRET` is missing or shorter than 32 characters.
+- **Least-privilege registration.** Public sign-up always creates a `STUDENT`. Staff and admin accounts are created by an admin through `POST /api/user/staff`.
 - **Restricted CORS.** One explicit origin with credentials enabled, instead of a wildcard.
 - **Input validation** with Jakarta Bean Validation (`@Valid`, `@NotBlank`, `@Email`, `@Size(min = 8)` on passwords). API responses use a `UserResponse` DTO, so password hashes and reset tokens never leave the service.
 
@@ -76,7 +78,7 @@ Request flow: `JwtAuthenticationFilter` → `SecurityFilterChain` → `@PreAutho
 
 **Business logic**
 - **Rule-driven self-assignment.** It rejects already-assigned tickets and tickets for the wrong department, and keeps the chat's assignee in sync with the ticket.
-- **Chat access control.** Membership (owner or assignee) is checked on every message send.
+- **Chat access control.** The sender is always the authenticated user. Reading and posting are limited to the ticket owner, the assignee and admins.
 - **Transactional chat creation.** A ticket and its chat are created together, and creating a second chat for the same ticket is rejected.
 
 **Developer and operations experience**
@@ -94,7 +96,7 @@ All endpoints except `/api/auth/**` need `Authorization: Bearer <token>`. Intera
 ### Authentication: `/api/auth`
 | Method | Path | Description |
 |---|---|---|
-| POST | `/register` | Register a user |
+| POST | `/register` | Register a student account |
 | POST | `/login` | Returns `{ "access": "<jwt>" }` |
 
 ### Users: `/api/user`
@@ -103,6 +105,7 @@ All endpoints except `/api/auth/**` need `Authorization: Bearer <token>`. Intera
 | GET | `/profile` | authenticated | Own profile |
 | PUT | `/update` | authenticated | Update own profile |
 | POST | `/change-password` | authenticated | Verifies the old password and checks the confirmation |
+| POST | `/staff` | ADMIN | Create a user with a chosen role |
 | GET | `/all` | ADMIN | List users |
 | GET / PUT | `/{id}` | ADMIN | View / edit a user |
 | DELETE | `/delete/{id}` | ADMIN | Delete a user |
@@ -126,9 +129,9 @@ All endpoints except `/api/auth/**` need `Authorization: Bearer <token>`. Intera
 ### Chat: `/api/chats`
 | Method | Path | Description |
 |---|---|---|
-| GET | `/{ticketId}` | Get the chat for a ticket |
-| GET | `/{chatId}/messages` | Messages, oldest first |
-| POST | `/{chatId}/messages` | Post a message (owner and assignee only) |
+| GET | `/{ticketId}` | Get the chat for a ticket (owner, assignee, admin) |
+| GET | `/{chatId}/messages` | Messages, oldest first (owner, assignee, admin) |
+| POST | `/{chatId}/messages` | Post a message (owner and assignee only; sender taken from the token) |
 
 ---
 
@@ -145,6 +148,7 @@ export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/trello_db
 export SPRING_DATASOURCE_USERNAME=postgres
 export SPRING_DATASOURCE_PASSWORD=<your-password>
 export SPRING_JPA_HIBERNATE_DDL_AUTO=update
+export JWT_SECRET=$(openssl rand -base64 48)   # at least 32 characters
 
 ./mvnw spring-boot:run
 ```
@@ -160,8 +164,11 @@ docker run -p 8080:8080 \
   -e SPRING_DATASOURCE_USERNAME=<user> \
   -e SPRING_DATASOURCE_PASSWORD=<password> \
   -e SPRING_JPA_HIBERNATE_DDL_AUTO=update \
+  -e JWT_SECRET=<random-string-of-32+-chars> \
   trello-nu
 ```
+
+With docker-compose, copy `.env.example` to `.env`, fill it in, then run `docker compose up --build`.
 
 ### Run the tests
 
@@ -173,8 +180,9 @@ docker run -p 8080:8080 \
 
 ```bash
 curl -X POST localhost:8080/api/auth/register -H 'Content-Type: application/json' \
-  -d '{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com","password":"changeme123","role":"STUDENT"}'
+  -d '{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com","password":"changeme123"}'
 
+# Self-registration always creates a STUDENT account
 curl -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"ada@example.com","password":"changeme123"}'
 ```
@@ -185,9 +193,7 @@ curl -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
 
 This is a student project and still evolving. The next steps are:
 
-- **Secrets management.** Move the JWT signing key and database credentials fully into environment variables or a secret store, and use a long random key.
-- **Registration policy.** Restrict self-registration to `STUDENT`, with staff and admin roles granted by an admin.
-- **Chat authorisation.** Derive the sender from the token instead of a request parameter, and restrict who can read a chat.
+- **Secrets management.** Move from environment variables to a managed secret store and add token refresh/rotation.
 - **Real-time chat.** Add a WebSocket/STOMP layer on top of the existing REST chat. The WebSocket dependency is already in the project.
 - **Notifications.** Email on status change and password reset. The mail starter is included, and the code is drafted but disabled.
 - **Test depth.** Add service-layer and MockMvc/Testcontainers integration tests.

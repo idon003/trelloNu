@@ -3,6 +3,7 @@ package com.senior_project.dto;
 import com.senior_project.accounts.User;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
@@ -12,13 +13,20 @@ import java.util.*;
 
 @Component
 public class JwtTokenProvider {
-    private final String secretKey = "salt";
+    private final String secretKey;
+
+    public JwtTokenProvider(@Value("${JWT_SECRET}") String secretKey) {
+        if (secretKey == null || secretKey.length() < 32) {
+            throw new IllegalStateException("JWT_SECRET must be set and at least 32 characters long");
+        }
+        this.secretKey = secretKey;
+    }
 
     public String generateToken(User user) {
         return Jwts.builder()
                 .setSubject(user.getEmail())
                 .claim("userId", user.getId().toString())
-                .claim("role", user.getRole())
+                .claim("role", user.getRole().name())
                 .setIssuedAt(new Date())
                 .setExpiration(new Date(System.currentTimeMillis() + 86400000))
                 .signWith(SignatureAlgorithm.HS512, secretKey)

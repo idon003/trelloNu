@@ -26,6 +26,10 @@ public class UserService {
     private final JwtTokenProvider jwtTokenProvider;
 
     public void register(RegisterRequest request) {
+        register(request, Role.STUDENT);
+    }
+
+    public void register(RegisterRequest request, Role role) {
         if (userRepository.findByEmail(request.getEmail()).isPresent()) {
             throw new IllegalArgumentException("Email is already in use!");
         }
@@ -35,7 +39,7 @@ public class UserService {
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setPhoneNumber(request.getPhoneNumber());
-        user.setRole(request.getRole());
+        user.setRole(role);
 
         userRepository.save(user);
     }

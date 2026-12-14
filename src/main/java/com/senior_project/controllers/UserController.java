@@ -33,6 +33,17 @@ public class UserController {
         return ResponseEntity.ok(userId);
     }
 
+    @PostMapping("/staff")
+    @Operation(summary = "Create a user with a specific role (admins only)")
+    @PreAuthorize("hasRole(\"ADMIN\")")
+    public ResponseEntity<Map<String, String>> createUserWithRole(@RequestBody @Valid RegisterRequest request) {
+        if (request.getRole() == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Role is required"));
+        }
+        userService.register(request, request.getRole());
+        return ResponseEntity.ok(Map.of("message", "User created successfully!"));
+    }
+
     @GetMapping("/all")
     @Operation(summary = "Get all users for admins")
     @PreAuthorize("hasRole(\"ADMIN\")")
